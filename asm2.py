@@ -122,4 +122,89 @@ def optimize_models(X_train, y_train, preprocessor):
 
 
 def evaluate_and_compare(
-    results, X_test, y_test, baseline_model=None, baseline_name
+    results, X_test, y_test, baseline_model=None, baseline_name="Baseline (Stage 1)"
+):
+    comparison_rows = []
+
+    if baseline_model is not None:
+        y_base_pred = baseline_model.predict(X_test)
+        comparison_rows.append(
+            {
+                "Model": baseline_name,
+                "CV_Score": np.nan,
+                "Test_Accuracy": accuracy_score(y_test, y_base_pred),
+                "Test_F1_Weighted": f1_score(
+                    y_test, y_base_pred, average="weighted"
+                ),
+            }
+        )
+
+    best_model_name = None
+    best_model_estimator = None
+    best_f1 = -1.0
+
+    for name, info in results.items():
+        estimator = info["best_estimator"]
+        y_pred = estimator.predict(X_test)
+        acc = accuracy_score(y_test, y_pred)
+        f1 = f1_score(y_test, y_pred, average="weighted")
+
+        comparison_rows.append(
+            {
+                "Model": name,
+                "CV_Score": info["cv_best_score"],
+                "Test_Accuracy": acc,
+                "Test_F1_Weighted": f1,
+            }
+        )
+
+        if f1 > best_f1:
+            best_f1 = f1
+            best_model_name = name
+            best_model_estimator = estimator
+
+    comparison_df = pd.DataFrame(comparison_rows).sort_values(
+        by="Test_F1_Weighted", ascending=False
+    )
+    print(comparison_df.to_string(index=False))
+    print("\nBest Model:", best_model_name)
+    print("Best Params:", results[best_model_name]["best_params"])
+    print("\nClassification Report (Best Model):")
+    print(classification_report(y_test, best_model_estimator.predict(X_test)))
+
+    return best_model_name, best_model_estimator, comparison_df
+
+
+def save_and_verify_model(model, output_path="best_model.pkl", X_sample=None):
+    joblib.dump(model, output_path)
+    loaded_model = joblib.load(output_path)
+    if X_sample is not None:
+        _ = loaded_model.predict(X_sample)
+    return loaded_model
+
+
+def main():
+    csv_path = "data.csv"
+    target_col = "target"
+    baseline_model_path = None
+
+    X_train, X_test, y_train, y_test = load_and_split_data(csv_path, target_col)
+    preprocessor = build_preprocessor(X_train)
+
+    baseline_model = None
+    if baseline_model_path:
+        baseline_model = joblib.load(baseline_model_path)
+
+    results = optimize_models(X_train, y_train, preprocessor)
+    best_name, best_model, _ = evaluate_and_compare(
+        results=results,
+        X_test=X_test,
+        y_test=y_test,
+        baseline_model=baseline_model,
+        baseline_name="Baseline Stage 1",
+    )
+    save_and_verify_model(best_model, output_path="final_model.pkl", X_sample=X_test.head(5))
+
+
+if __name__ == "__main__":
+    main()
